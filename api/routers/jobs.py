@@ -4,6 +4,7 @@ from datetime import timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from sqlalchemy.exc import IntegrityError
 import redis.asyncio as aioredis
 
 from database import get_db
@@ -42,7 +43,22 @@ async def submit_job(
         status="PENDING",
     )
     db.add(job)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Two concurrent requests with the same idempotency_key can both
+        # pass the SELECT above before either commits. The DB's unique
+        # constraint catches the duplicate — recover cleanly by returning
+        # whichever row actually won, instead of surfacing a raw 500.
+        await db.rollback()
+        if body.idempotency_key:
+            result = await db.execute(
+                select(Job).where(Job.idempotency_key == body.idempotency_key)
+            )
+            existing = result.scalar_one_or_none()
+            if existing:
+                return existing
+        raise
 
     run_at = body.run_at.timestamp() if body.run_at else None
     await rc.enqueue(r, job.id, body.priority, run_at=run_at)
@@ -108,6 +124,6 @@ async def cancel_job(
             detail=f"Cannot cancel a job with status {job.status}",
         )
 
-    await r.zrem(rc.QUEUE_KEY, job_id)
+    await rc.remove_from_queues(r, job_id)
     job.status = "FAILED"
     job.error = "Cancelled by client"

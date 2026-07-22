@@ -1,0 +1,42 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          pip install -r api/requirements.txt
+          pip install -r tests/requirements.txt
+      - name: Run API tests
+        working-directory: api
+        env:
+          PYTHONPATH: .
+        run: pytest ../tests/api -c ../pytest.ini -v
+
+  worker-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          pip install -r worker/requirements.txt
+          pip install -r tests/requirements.txt
+      - name: Run worker tests
+        working-directory: worker
+        env:
+          PYTHONPATH: .
+        run: pytest ../tests/worker -c ../pytest.ini -v

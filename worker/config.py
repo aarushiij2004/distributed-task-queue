@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     POLL_INTERVAL: float = 0.5
     HEARTBEAT_INTERVAL: float = 5.0
     METRICS_PORT: int = 9090
+    VISIBILITY_TIMEOUT: float = 60.0  # how long a worker has to finish a claimed job
+    REAP_INTERVAL: float = 15.0       # how often to scan for stale/orphaned claims
+    PROMOTE_INTERVAL: float = 1.0     # how often to move due delayed/retry jobs to the ready queue
 
 
 settings = Settings()

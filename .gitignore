@@ -1,6 +1,11 @@
-.env
 __pycache__/
 *.pyc
-*.pyo
-.DS_Store
+.venv/
+venv/
+.env
 *.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.DS_Store
+*.log

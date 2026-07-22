@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     MAX_RETRIES: int = 3
     JOB_LOCK_TTL: int = 30
     HEARTBEAT_TTL: int = 10
-    RATE_LIMIT_PER_MINUTE: int = 10000
+    RATE_LIMIT_PER_MINUTE: int = 100
 
 
 settings = Settings()

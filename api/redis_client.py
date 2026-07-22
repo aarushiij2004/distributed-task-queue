@@ -3,19 +3,20 @@ from typing import Optional
 import redis.asyncio as aioredis
 from config import settings
 
-# Lua script: atomically pop the highest-priority job that is ready to run.
-# Score for priority jobs is 1-10 (low number = high priority).
-# Score for delayed/retry jobs is a Unix timestamp (very large number).
-# threshold = max(10, now) means: pop any priority job OR any delayed job whose time has passed.
-POP_READY_JOB_SCRIPT = """
-local result = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, 1)
-if #result == 0 then return nil end
-redis.call('ZREM', KEYS[1], result[1])
-return result[1]
-"""
-
-QUEUE_KEY = "queue:jobs"
+# See worker/redis_client.py for the full rationale. Short version: ready
+# jobs (score = priority 1-10) and scheduled/delayed jobs (score = a future
+# Unix timestamp) are kept in SEPARATE sorted sets. Mixing them in one set
+# means a due delayed job (huge timestamp score) always loses to any fresh
+# priority job (tiny score) — i.e. delayed/retry jobs could starve
+# indefinitely under continuous traffic. The worker's promoter loop moves
+# jobs from queue:scheduled to queue:ready once they're due.
+QUEUE_KEY = "queue:ready"
+SCHEDULED_KEY = "queue:scheduled"
 DLQ_KEY = "queue:dead"
+# Written only by the worker (see worker/redis_client.py for the full
+# rationale); the API just reads its size for the /stats and /metrics
+# endpoints.
+PROCESSING_KEY = "queue:processing"
 
 
 def make_redis(url: str = None) -> aioredis.Redis:
@@ -23,14 +24,17 @@ def make_redis(url: str = None) -> aioredis.Redis:
 
 
 async def enqueue(r: aioredis.Redis, job_id: str, priority: int, run_at: Optional[float] = None) -> None:
-    score = run_at if run_at is not None else float(priority)
-    await r.zadd(QUEUE_KEY, {job_id: score})
+    if run_at is not None:
+        await r.zadd(SCHEDULED_KEY, {job_id: run_at})
+    else:
+        await r.zadd(QUEUE_KEY, {job_id: float(priority)})
 
 
-async def dequeue(r: aioredis.Redis) -> Optional[str]:
-    threshold = max(10.0, time.time())
-    result = await r.eval(POP_READY_JOB_SCRIPT, 1, QUEUE_KEY, threshold)
-    return result
+async def remove_from_queues(r: aioredis.Redis, job_id: str) -> None:
+    """Removes a job from wherever it might currently be sitting — used when
+    cancelling a job that could be either ready or still scheduled/delayed."""
+    await r.zrem(QUEUE_KEY, job_id)
+    await r.zrem(SCHEDULED_KEY, job_id)
 
 
 async def enqueue_dlq(r: aioredis.Redis, job_id: str) -> None:
@@ -46,22 +50,17 @@ async def get_dlq_items(r: aioredis.Redis, limit: int = 50) -> list[tuple[str, f
     return results
 
 
-async def acquire_lock(r: aioredis.Redis, job_id: str, worker_id: str, ttl: int = 30) -> bool:
-    result = await r.set(f"lock:job:{job_id}", worker_id, nx=True, ex=ttl)
-    return result is not None
-
-
-async def release_lock(r: aioredis.Redis, job_id: str) -> None:
-    await r.delete(f"lock:job:{job_id}")
-
-
-async def update_heartbeat(r: aioredis.Redis, worker_id: str, ttl: int = 10) -> None:
-    await r.set(f"worker:{worker_id}:heartbeat", str(time.time()), ex=ttl)
-
-
 async def get_queue_depth(r: aioredis.Redis) -> int:
     return await r.zcard(QUEUE_KEY)
 
 
+async def get_scheduled_depth(r: aioredis.Redis) -> int:
+    return await r.zcard(SCHEDULED_KEY)
+
+
 async def get_dlq_depth(r: aioredis.Redis) -> int:
     return await r.zcard(DLQ_KEY)
+
+
+async def get_processing_depth(r: aioredis.Redis) -> int:
+    return await r.zcard(PROCESSING_KEY)

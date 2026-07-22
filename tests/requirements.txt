@@ -1,0 +1,7 @@
+-r ../api/requirements.txt
+-r ../worker/requirements.txt
+pytest==8.2.2
+pytest-asyncio==0.23.7
+aiosqlite==0.20.0
+fakeredis==2.23.3
+lupa==2.2

@@ -15,7 +15,11 @@ class JobStatus(str, Enum):
 class JobCreate(BaseModel):
     payload: dict[str, Any]
     priority: int = Field(default=5, ge=1, le=10, description="1=HIGH, 5=MEDIUM, 10=LOW")
-    max_retries: int = Field(default=3, ge=0, le=10)
+    max_retries: int = Field(
+        default=3, ge=0, le=10,
+        description="Total attempts before the job is sent to the DLQ "
+                     "(counts the first attempt, not just retries after it)",
+    )
     idempotency_key: Optional[str] = Field(default=None, max_length=255)
     run_at: Optional[datetime] = Field(default=None, description="Schedule for future execution")
 
