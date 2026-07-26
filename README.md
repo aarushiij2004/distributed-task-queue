@@ -115,7 +115,7 @@ A scalable background job processing system inspired by Celery. The project prov
 Clone the repository
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/aarushiij2004/distributed-task-queue.git
 cd distributed-task-queue
 ```
 
